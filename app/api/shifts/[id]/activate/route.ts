@@ -7,6 +7,7 @@ import {
   validationError
 } from "@/lib/api-utils";
 import { sendEmail, shiftLiveEmailHtml } from "@/lib/email";
+import { notifyAllRegisteredUsersOfNewPost } from "@/lib/notifications";
 
 /**
  * POST /api/shifts/[id]/activate
@@ -52,7 +53,7 @@ export async function POST(
     // ── Security Gate 2: Clinic owns this shift ─────────────
     const { data: shift, error: shiftFetchError } = await auth.service
       .from("shifts")
-      .select("id, clinic_id, status, specialty, date, start_time, end_time, pay, area")
+      .select("id, clinic_id, status, professional_type, specialty, date, start_time, end_time, pay, area, notes, is_urgent")
       .eq("id", params.id)
       .eq("clinic_id", clinic.id)  // ← ownership guard
       .maybeSingle();
@@ -65,12 +66,15 @@ export async function POST(
       id: string;
       clinic_id: string;
       status: string;
+      professional_type?: string;
       specialty: string;
       date: string;
       start_time: string;
       end_time: string;
       pay: number;
       area?: string;
+      notes?: string;
+      is_urgent?: boolean;
     };
 
     // ── Security Gate 3: Idempotency check ──────────────────
@@ -121,6 +125,20 @@ export async function POST(
         }),
       });
     }
+
+    await notifyAllRegisteredUsersOfNewPost(auth.service, {
+      kind: "shift",
+      clinicName: clinic.name,
+      professionalType: shiftRow.professional_type ?? "doctor",
+      specialty: shiftRow.specialty,
+      location: shiftRow.area ?? "Hyderabad",
+      date: shiftRow.date,
+      startTime: shiftRow.start_time,
+      endTime: shiftRow.end_time,
+      pay: shiftRow.pay,
+      isUrgent: Boolean(shiftRow.is_urgent),
+      notes: shiftRow.notes,
+    });
 
     return NextResponse.json({ success: true, shiftId: params.id, source: "client_activate" });
   } catch (error) {

@@ -9,6 +9,7 @@ import {
 } from "@/lib/api-utils";
 import { mapJobRow, toDbRecord } from "@/lib/mappers";
 import { createSupabaseServiceClient } from "@/lib/supabase-server";
+import { notifyAllRegisteredUsersOfNewPost } from "@/lib/notifications";
 
 const createJobSchema = z.object({
   professionalType: z.enum(["doctor", "nurse", "technician"]),
@@ -130,6 +131,20 @@ export async function POST(request: Request) {
     if (error || !data) {
       return jsonError(error?.message ?? "Unable to create job.", 500);
     }
+
+    const clinicObj = (data as { clinic?: { name?: string; area?: string } | null }).clinic;
+    await notifyAllRegisteredUsersOfNewPost(auth.service, {
+      kind: "job",
+      clinicName: clinicObj?.name ?? "Healthcare Facility",
+      professionalType: values.professionalType,
+      specialty: values.specialty,
+      location: values.locationDisplayName || clinicObj?.area || "Hyderabad",
+      jobType: values.jobType,
+      experienceMin: values.experienceMin,
+      salaryMin: values.salaryMin,
+      salaryMax: values.salaryMax,
+      description: values.description,
+    });
 
     return NextResponse.json({ job: mapJobRow(toDbRecord(data)) }, { status: 201 });
   } catch (error) {

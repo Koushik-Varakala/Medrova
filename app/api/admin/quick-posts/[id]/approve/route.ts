@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminServiceClient, jsonError, parseJsonWithSchema } from "@/lib/api-utils";
+import { notifyAllRegisteredUsersOfNewPost } from "@/lib/notifications";
 import { z } from "zod";
 
 interface RouteContext {
@@ -60,12 +61,15 @@ export async function POST(request: Request, { params }: RouteContext) {
       .eq("id", params.id)
       .select(`
         id,
+        professional_type,
         specialty,
         date,
         start_time,
         end_time,
         pay,
         area,
+        notes,
+        is_urgent,
         status,
         magic_token,
         magic_contact_phone,
@@ -84,6 +88,26 @@ export async function POST(request: Request, { params }: RouteContext) {
         .from("clinics")
         .update({ verification_status: "verified" })
         .eq("id", shift.clinic_id);
+    }
+
+    // Notify all registered users when a quick post transitions to active
+    if (shift.status !== "active") {
+      const clinicInfo = Array.isArray(updatedShift.clinic)
+        ? updatedShift.clinic[0]
+        : updatedShift.clinic;
+      await notifyAllRegisteredUsersOfNewPost(auth.service, {
+        kind: "shift",
+        clinicName: (clinicInfo as { name?: string } | null)?.name ?? payload.hospitalName ?? "Healthcare Facility",
+        professionalType: (updatedShift.professional_type as string | undefined) ?? "doctor",
+        specialty: updatedShift.specialty,
+        location: updatedShift.area ?? "Hyderabad",
+        date: updatedShift.date,
+        startTime: updatedShift.start_time,
+        endTime: updatedShift.end_time,
+        pay: Number(updatedShift.pay || 0),
+        isUrgent: Boolean(updatedShift.is_urgent),
+        notes: updatedShift.notes ?? undefined,
+      });
     }
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://medrova.in";

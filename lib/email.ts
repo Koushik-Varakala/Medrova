@@ -362,8 +362,178 @@ export function clinicVerificationStatusEmailHtml(opts: {
   return wrapInLayout(content);
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatRoleLabel(role?: string): string {
+  if (role === "nurse") return "Nurse";
+  if (role === "technician") return "Technician";
+  return "Doctor";
+}
+
+export type NewOpportunityEmailInput =
+  | {
+      kind: "shift";
+      clinicName: string;
+      professionalType?: string;
+      specialty: string;
+      location: string;
+      date: string;
+      startTime: string;
+      endTime: string;
+      pay: number;
+      isUrgent?: boolean;
+      notes?: string;
+      appUrl?: string;
+    }
+  | {
+      kind: "job";
+      clinicName: string;
+      professionalType?: string;
+      specialty: string;
+      location?: string;
+      jobType: "full_time" | "part_time";
+      experienceMin: number;
+      salaryMin: number;
+      salaryMax: number;
+      description?: string;
+      appUrl?: string;
+    };
+
+export function newOpportunityBroadcastEmailHtml(opts: NewOpportunityEmailInput): string {
+  const baseUrl = opts.appUrl ?? process.env.NEXT_PUBLIC_APP_URL ?? "https://medrova.in";
+  const roleLabel = formatRoleLabel(opts.professionalType);
+  const safeClinicName = escapeHtml(opts.clinicName || "Healthcare Facility");
+  const safeSpecialty = escapeHtml(opts.specialty || "General");
+
+  if (opts.kind === "shift") {
+    const safeLocation = escapeHtml(opts.location || "Hyderabad");
+    const formattedDate = (() => {
+      try {
+        return new Date(opts.date).toLocaleDateString("en-IN", {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        });
+      } catch {
+        return opts.date;
+      }
+    })();
+
+    const rows: Array<[string, string]> = [
+      ["Role Needed", roleLabel],
+      ["Specialty", safeSpecialty],
+      ["Facility", safeClinicName],
+      ["Location", safeLocation],
+      ["Date", escapeHtml(formattedDate)],
+      ["Timings", `${escapeHtml(opts.startTime)} – ${escapeHtml(opts.endTime)}`],
+      ["Shift Payout", `₹${Number(opts.pay || 0).toLocaleString("en-IN")}`],
+    ];
+
+    if (opts.notes && opts.notes.trim()) {
+      const trimmed = opts.notes.trim();
+      const snippet = trimmed.length > 220 ? `${trimmed.slice(0, 220)}…` : trimmed;
+      rows.push(["Notes", escapeHtml(snippet)]);
+    }
+
+    const content = `
+      ${opts.isUrgent
+        ? badge("Urgent Locum Shift", "#DC2626", "#FEF2F2")
+        : badge("New Locum Shift", COLORS.blue, COLORS.blueLight)}
+      <h1 style="margin:16px 0 12px;font-size:24px;font-weight:800;color:${COLORS.navy};">
+        ${opts.isUrgent ? "⚡ Urgent " : "New "}${roleLabel} Shift — ${safeSpecialty}
+      </h1>
+      <p style="font-size:15px;color:${COLORS.slate700};line-height:1.6;">
+        <strong>${safeClinicName}</strong> just posted a new shift in <strong>${safeLocation}</strong> on Medrova.
+      </p>
+      ${infoCard(rows)}
+      ${ctaButton("View & Apply on Medrova", `${baseUrl}/dashboard/professional/shifts`)}
+      <p style="margin:0;text-align:center;font-size:13px;color:${COLORS.slate500};">
+        Or <a href="${baseUrl}/shifts" style="color:${COLORS.blue};text-decoration:underline;">browse all open shifts</a> on Medrova.
+      </p>
+    `;
+    return wrapInLayout(content);
+  }
+
+  const safeLocation = escapeHtml(opts.location || "Hyderabad");
+  const jobTypeLabel = opts.jobType === "part_time" ? "Part Time" : "Full Time";
+  const rows: Array<[string, string]> = [
+    ["Role Needed", roleLabel],
+    ["Specialty", safeSpecialty],
+    ["Job Type", jobTypeLabel],
+    ["Facility", safeClinicName],
+    ["Location", safeLocation],
+    ["Min. Experience", `${opts.experienceMin} ${opts.experienceMin === 1 ? "year" : "years"}`],
+    [
+      "Salary Range",
+      `₹${Number(opts.salaryMin || 0).toLocaleString("en-IN")} – ₹${Number(opts.salaryMax || 0).toLocaleString("en-IN")} / mo`,
+    ],
+  ];
+
+  if (opts.description && opts.description.trim()) {
+    const trimmed = opts.description.trim();
+    const snippet = trimmed.length > 240 ? `${trimmed.slice(0, 240)}…` : trimmed;
+    rows.push(["Role Summary", escapeHtml(snippet)]);
+  }
+
+  const content = `
+    ${badge(`New ${jobTypeLabel} Job`, COLORS.emerald, COLORS.emeraldLight)}
+    <h1 style="margin:16px 0 12px;font-size:24px;font-weight:800;color:${COLORS.navy};">
+      New ${roleLabel} Opening — ${safeSpecialty}
+    </h1>
+    <p style="font-size:15px;color:${COLORS.slate700};line-height:1.6;">
+      <strong>${safeClinicName}</strong> just posted a permanent <strong>${jobTypeLabel.toLowerCase()}</strong> opening in <strong>${safeLocation}</strong> on Medrova.
+    </p>
+    ${infoCard(rows)}
+    ${ctaButton("View & Apply on Medrova", `${baseUrl}/dashboard/professional/jobs`)}
+    <p style="margin:0;text-align:center;font-size:13px;color:${COLORS.slate500};">
+      Or <a href="${baseUrl}/jobs" style="color:${COLORS.blue};text-decoration:underline;">browse all open jobs</a> on Medrova.
+    </p>
+  `;
+  return wrapInLayout(content);
+}
+
+export function adminNewQuickPostAlertEmailHtml(opts: {
+  hospitalName: string;
+  specialty: string;
+  area: string;
+  date: string;
+  timings: string;
+  pay: number;
+  contactName: string;
+  contactPhone: string;
+  adminDashboardUrl?: string;
+}): string {
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://medrova.in";
+  const content = `
+    ${badge("Quick Post Pending Review", COLORS.amber, COLORS.amberLight)}
+    <h1 style="margin:16px 0;font-size:24px;font-weight:800;color:${COLORS.navy};">New Quick Post Submitted</h1>
+    <p style="font-size:15px;color:${COLORS.slate700};line-height:1.6;">
+      Someone submitted a new requirement via Quick Post. Review and approve it to publish it live and notify all registered users.
+    </p>
+    ${infoCard([
+      ["Facility", escapeHtml(opts.hospitalName)],
+      ["Specialty", escapeHtml(opts.specialty)],
+      ["Area", escapeHtml(opts.area)],
+      ["Date", escapeHtml(opts.date)],
+      ["Timings", escapeHtml(opts.timings)],
+      ["Pay", `₹${Number(opts.pay || 0).toLocaleString("en-IN")}`],
+      ["Contact", `${escapeHtml(opts.contactName)} (+91 ${escapeHtml(opts.contactPhone)})`],
+    ])}
+    ${ctaButton("Review in Quick Posts", opts.adminDashboardUrl ?? `${baseUrl}/dashboard/admin/quick-posts`)}
+  `;
+  return wrapInLayout(content);
+}
+
 // ─────────────────────────────────────────────────────────
-// Core Send Function (uses Resend REST API)
+// Core Send Functions (uses Resend REST API)
 // ─────────────────────────────────────────────────────────
 interface SendEmailOptions {
   to: string;
@@ -402,4 +572,57 @@ export async function sendEmail({ to, subject, html }: SendEmailOptions): Promis
     // Never crash the main request because an email failed
     console.error("[email] Failed to send email:", err);
   }
+}
+
+export async function sendEmailBatch(messages: SendEmailOptions[]): Promise<number> {
+  if (messages.length === 0) return 0;
+
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    console.warn(
+      `[email] RESEND_API_KEY not set. Batch email skipped (${messages.length} recipients):`,
+      messages[0]?.subject
+    );
+    return 0;
+  }
+
+  const BATCH_SIZE = 100;
+  let sentCount = 0;
+
+  for (let i = 0; i < messages.length; i += BATCH_SIZE) {
+    const chunk = messages.slice(i, i + BATCH_SIZE);
+
+    try {
+      const res = await fetch("https://api.resend.com/emails/batch", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(
+          chunk.map((msg) => ({
+            from: FROM_EMAIL,
+            to: [msg.to],
+            subject: msg.subject,
+            html: msg.html,
+          }))
+        ),
+      });
+
+      if (!res.ok) {
+        const body = await res.text();
+        console.error("[email] Resend batch API error:", res.status, body);
+      } else {
+        sentCount += chunk.length;
+      }
+    } catch (err) {
+      console.error("[email] Failed to send batch chunk:", err);
+    }
+
+    if (i + BATCH_SIZE < messages.length) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+  }
+
+  return sentCount;
 }

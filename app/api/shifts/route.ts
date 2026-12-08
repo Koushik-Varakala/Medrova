@@ -7,6 +7,7 @@ import {
   validationError
 } from "@/lib/api-utils";
 import { createSupabaseServiceClient, getAuthenticatedUser } from "@/lib/supabase-server";
+import { notifyAllRegisteredUsersOfNewPost } from "@/lib/notifications";
 
 const createShiftSchema = z.object({
   professionalType: z.enum(["doctor", "nurse", "technician"]).default("doctor"),
@@ -97,7 +98,7 @@ export async function POST(request: Request) {
     const values = await parseJsonWithSchema(request, createShiftSchema);
     const { data: clinicData, error: clinicError } = await auth.service
       .from("clinics")
-      .select("id")
+      .select("id, name, area")
       .eq("user_id", auth.user.id)
       .maybeSingle();
 
@@ -112,7 +113,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const clinic = clinicData as { id: string };
+    const clinic = clinicData as { id: string; name?: string; area?: string };
 
     const { data, error } = await auth.service
       .from("shifts")
@@ -137,6 +138,21 @@ export async function POST(request: Request) {
     }
 
     const row = data as { id: string };
+
+    await notifyAllRegisteredUsersOfNewPost(auth.service, {
+      kind: "shift",
+      clinicName: clinic.name ?? "Healthcare Facility",
+      professionalType: values.professionalType,
+      specialty: values.specialty,
+      location: values.area || clinic.area || "Hyderabad",
+      date: values.date,
+      startTime: values.startTime,
+      endTime: values.endTime,
+      pay: values.pay,
+      isUrgent: values.isUrgent,
+      notes: values.notes,
+    });
+
     return NextResponse.json({ id: row.id, status: "pending_payment" }, { status: 201 });
   } catch (error) {
     return validationError(error);

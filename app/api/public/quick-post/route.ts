@@ -3,6 +3,7 @@ import { z } from "zod";
 import crypto from "crypto";
 import { createSupabaseServiceClient } from "@/lib/supabase-server";
 import { jsonError, parseJsonWithSchema } from "@/lib/api-utils";
+import { adminNewQuickPostAlertEmailHtml, sendEmail } from "@/lib/email";
 
 const quickPostSchema = z.object({
   hospitalName: z.string().min(2, "Hospital name is required"),
@@ -106,6 +107,25 @@ export async function POST(request: Request) {
     if (shiftError || !shift) {
       return jsonError(shiftError?.message ?? "Failed to save shift.", 500);
     }
+
+    // Alert admin so quick post can be reviewed and published promptly
+    const adminEmail = process.env.ADMIN_EMAIL ?? "koushik@medrova.in";
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://medrova.in";
+    await sendEmail({
+      to: adminEmail,
+      subject: `[Action Required] New Quick Post: ${payload.specialty} at ${payload.hospitalName}`,
+      html: adminNewQuickPostAlertEmailHtml({
+        hospitalName: payload.hospitalName,
+        specialty: payload.specialty,
+        area: payload.area,
+        date: payload.date,
+        timings: `${payload.startTime} – ${payload.endTime}`,
+        pay: payload.pay,
+        contactName: payload.contactName,
+        contactPhone: normalizedPhone,
+        adminDashboardUrl: `${appUrl}/dashboard/admin/quick-posts`,
+      }),
+    });
 
     return NextResponse.json({
       success: true,
